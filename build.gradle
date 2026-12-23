@@ -1,7 +1,7 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'maven-publish'
-	id "me.modmuss50.mod-publish-plugin" version "2.0.0-beta.1"
+	id "me.modmuss50.mod-publish-plugin" version "2.2.1"
 }
 
 
@@ -16,10 +16,8 @@ repositories {
 	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
 	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
 	// for more information about repositories.
-	mavenLocal()
 	mavenCentral()
-	maven { url 'https://jitpack.io' }
-	maven { url "https://cursemaven.com" }
+	maven { url = "https://cursemaven.com" }
 }
 
 loom {
@@ -43,17 +41,23 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fapi_version}"
 	
-    implementation "curse.maven:reborncore-237903:8888168"
-    implementation "curse.maven:techreborn-233564:8888169"
+    implementation "curse.maven:reborncore-237903:10145048"
+    implementation "curse.maven:techreborn-233564:10145049"
 }
 
 processResources {
 	inputs.property "version", project.version
 	inputs.property "reborn_version", project.reborn_version
+	inputs.property "minecraft_version", project.minecraft_version
+	inputs.property "loader_version", project.loader_version
+	inputs.property "fapi_version", project.fapi_version
 
 	filesMatching("fabric.mod.json") {
         expand "version": project.version,
-                "reborn_version": project.reborn_version
+                "reborn_version": project.reborn_version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version,
+                "fapi_version": project.fapi_version
     }
 	
 }
@@ -145,19 +149,18 @@ publishMods {
         accessToken = providers.environmentVariable("MODRINTH_TOKEN")
 		minecraftVersions.add(project.minecraft_version)
 
+        // Modrinth accepts only an exact version here, not a range;
+        // minimum versions are enforced by fabric.mod.json
         requires {
             slug = "fabric-api"
-			version = ">=${project.fapi_version}"
         }
 
 		requires {
 			slug = "techreborn"
-			version = ">=${project.reborn_version}"
 		}
 
 		requires {
 			slug = "reborncore"
-			version = ">=${project.reborn_version}"
 		}
     }
 
@@ -166,13 +169,14 @@ publishMods {
         projectId = "1523606"
         file = jar.archiveFile
 		displayName = "Tech Reborn New Upgrades ${project.version}"
-		javaVersions = "25"
+		javaVersions.add(JavaVersion.VERSION_25)
     }
 
     modrinth("modrinthTechRebornNewUpgrades") {
         from mrOptions
         projectId = "Y3gzAm57"
         file = jar.archiveFile
+		displayName = "Tech Reborn New Upgrades ${project.version}"
     }
 
 	github {
@@ -180,7 +184,7 @@ publishMods {
 		repository = providers.environmentVariable("GITHUB_REPOSITORY").orElse("dryrun")
 		accessToken = providers.environmentVariable("GITHUB_TOKEN")
 		commitish = providers.environmentVariable("GITHUB_REF_NAME").orElse("dryrun")
-		tagName = "v${project.version}"
+		tagName = "v${project.version}+${project.minecraft_version}"
     	displayName = "Tech Reborn New Upgrades ${project.version}"
 	}
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Updated to Minecraft 26.4
+- Updated to Tech Reborn / RebornCore 6.3.0
+
 ## 1.2.2
 
 - Added changelog

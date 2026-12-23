@@ -26,6 +26,7 @@ public abstract class ElectricFurnaceBlockEntityMixin {
     
     // Shadowed fields and methods
 	@Shadow
+	@Final
 	public RebornInventory<ElectricFurnaceBlockEntity> inventory;
 
 	@Shadow

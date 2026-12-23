@@ -30,6 +30,7 @@ import trnewupgrades.util.UpgradeUtils;
 @Mixin(value = RollingMachineBlockEntity.class, remap = false)
 public abstract class RollingMachineBlockEntityMixin {
     @Shadow
+    @Final
     public RebornInventory<RollingMachineBlockEntity> inventory;
 
     @Shadow

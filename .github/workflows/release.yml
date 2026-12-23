@@ -3,8 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Release channel (release / beta / alpha)"
+        description: "Release channel"
         required: true
+        type: choice
+        options:
+          - release
+          - beta
         default: "release"
 jobs:
   build:
@@ -12,13 +16,26 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "25"
+
+      - name: Check publishing secrets
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          missing=0
+          for name in CURSEFORGE_TOKEN MODRINTH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not set"
+              missing=1
+            fi
+          done
+          exit $missing
 
       - name: Read version and changelog
         id: meta
