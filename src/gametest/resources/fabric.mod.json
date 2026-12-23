@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "trnewupgrades-gametest",
+  "version": "1.0.0",
+  "name": "Tech Reborn New Upgrades Game Tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "trnewupgrades.gametest.ContentGameTests",
+      "trnewupgrades.gametest.UpgradeEffectGameTests",
+      "trnewupgrades.gametest.StackProcessingGameTests"
+    ]
+  },
+  "depends": {
+    "trnewupgrades": "*",
+    "fabric-gametest-api-v1": "*"
+  }
+}

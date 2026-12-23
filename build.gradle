@@ -32,6 +32,17 @@ loom {
 
 }
 
+// Game tests live in src/gametest and run on a headless server: ./gradlew runGameTest
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "trnewupgrades-gametest"
+		enableGameTests = true
+		enableClientGameTests = false
+		eula = true
+	}
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
