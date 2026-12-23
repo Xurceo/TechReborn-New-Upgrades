@@ -29,7 +29,7 @@
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": ">=0.160.5+26.3",
-    "techreborn": ">=6.2.0",
-    "reborncore": ">=6.2.0"
+    "techreborn": ">=${reborn_version}",
+    "reborncore": ">=${reborn_version}"
   }
 }
