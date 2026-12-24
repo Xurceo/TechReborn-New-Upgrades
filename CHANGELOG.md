@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3
+
+- Fixed interaction between rolling machine and stack upgrade
+- Fixed Stack Upgrade description and Russian translation
+
 ## 1.2.2
 
 - Added changelog

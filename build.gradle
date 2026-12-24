@@ -147,17 +147,14 @@ publishMods {
 
         requires {
             slug = "fabric-api"
-			version = ">=${project.fapi_version}"
         }
 
 		requires {
 			slug = "techreborn"
-			version = ">=${project.reborn_version}"
 		}
 
 		requires {
 			slug = "reborncore"
-			version = ">=${project.reborn_version}"
 		}
     }
 
@@ -166,7 +163,7 @@ publishMods {
         projectId = "1523606"
         file = jar.archiveFile
 		displayName = "Tech Reborn New Upgrades ${project.version}"
-		javaVersions = "25"
+		javaVersions.add(JavaVersion.VERSION_25)
     }
 
     modrinth("modrinthTechRebornNewUpgrades") {

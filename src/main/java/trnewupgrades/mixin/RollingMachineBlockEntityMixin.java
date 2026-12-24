@@ -336,7 +336,8 @@ public abstract class RollingMachineBlockEntityMixin {
             return;
         }
 
-        int extraCrafts = Math.min(Math.min(maxExtraByOutput, maxExtraByInput), 63);
+        int craftsLimit = UpgradeUtils.getStackCraftsPerOperation(machineBase.getUpgradeInventory());
+        int extraCrafts = Math.min(Math.min(maxExtraByOutput, maxExtraByInput), craftsLimit - 1);
         if (extraCrafts <= 0) {
             return;
         }
