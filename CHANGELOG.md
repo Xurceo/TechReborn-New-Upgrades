@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+- Hotfix for 1.3.0
+- Added Fabric gametests
+- Fixed interaction between rolling machine and stack upgrade
+- Fixed Stack Upgrade description and Russian translation
+
 ## 1.3.0
 
 - Updated to Minecraft 26.4
