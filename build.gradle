@@ -17,7 +17,14 @@ repositories {
 	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
 	// for more information about repositories.
 	mavenCentral()
-	maven { url = "https://cursemaven.com" }
+	exclusiveContent {
+		forRepository {
+			maven { url = "https://api.modrinth.com/maven" }
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 loom {
@@ -52,8 +59,8 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fapi_version}"
 	
-    implementation "curse.maven:reborncore-237903:10145048"
-    implementation "curse.maven:techreborn-233564:10145049"
+	implementation "maven.modrinth:reborncore:${project.reborn_version}"
+	implementation "maven.modrinth:techreborn:${project.reborn_version}"
 }
 
 processResources {

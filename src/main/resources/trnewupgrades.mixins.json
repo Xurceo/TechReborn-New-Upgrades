@@ -8,7 +8,7 @@
 		"RecipeCrafterMixin",
 		"ElectricFurnaceBlockEntityMixin",
 		"RollingMachineBlockEntityMixin",
-		"RecyclerRecipeCrafterMixin"
+		"RecipeMatchAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

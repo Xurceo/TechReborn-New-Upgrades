@@ -61,4 +61,23 @@ final class MachineTestUtil {
             helper.succeed();
         });
     }
+
+    /**
+     * Succeeds once {@code batches} operations have each consumed exactly {@code expected}
+     * items, so a machine that only batches its first or later operations fails.
+     */
+    static void expectBatches(GameTestHelper helper, Container inventory, int inputSlot, int expected, int batches) {
+        int[] state = {inventory.getItem(inputSlot).getCount(), 0};
+        helper.onEachTick(() -> {
+            int count = inventory.getItem(inputSlot).getCount();
+            if (count == state[0]) {
+                return;
+            }
+            helper.assertValueEqual(state[0] - count, expected, "items consumed by operation " + (state[1] + 1));
+            state[0] = count;
+            if (++state[1] == batches) {
+                helper.succeed();
+            }
+        });
+    }
 }

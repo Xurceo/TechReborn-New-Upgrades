@@ -1,401 +1,120 @@
 package trnewupgrades.mixin;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackTemplate;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import org.jspecify.annotations.NonNull;
-import org.spongepowered.asm.mixin.*;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.Level;
-import reborncore.common.blockentity.MachineBaseBlockEntity;
-import reborncore.common.crafting.RebornRecipe;
-import reborncore.common.crafting.RecipeUtils;
-import reborncore.common.crafting.SizedIngredient;
-import reborncore.common.recipes.IUpgradeHandler;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import reborncore.common.powerSystem.PowerAcceptorBlockEntity;
 import reborncore.common.recipes.RecipeCrafter;
-import reborncore.common.util.ItemUtils;
 import reborncore.common.util.RebornInventory;
-import trnewupgrades.api.ProcessingStackAccessor;
 import trnewupgrades.util.UpgradeUtils;
 
+/**
+ * Adds stack processing to every RecipeCrafter machine, including the recycler.
+ *
+ * <p>RecipeCrafter selects a match every tick. The batch size is computed from that
+ * match, used to scale the recipe time, and then used to repeat the craft once the
+ * original one has completed.</p>
+ */
 @Mixin(value = RecipeCrafter.class, remap = false)
-public abstract class RecipeCrafterMixin implements ProcessingStackAccessor {
-    /**
-     * Mixin for RecipeCrafter: adds processing-stack behavior, computes
-     * `craftsPerOperation` at recipe selection, and ensures `completeCraft`
-     * uses the precomputed value to avoid races.
-     */
-    
-    /* ----------------
-     * Shadows
-     * ---------------- */
-    @Shadow(remap = false)
-    public Optional<IUpgradeHandler> parentUpgradeHandler;
+public abstract class RecipeCrafterMixin {
+    @Shadow
+    @Final
+    protected PowerAcceptorBlockEntity machine;
 
-    @Shadow(remap = false)
-    public abstract void setInvDirty(boolean value);
+    @Shadow
+    @Final
+    protected RebornInventory<?> inventory;
 
-    @Shadow(remap = false)
-    public BlockEntity blockEntity;
+    @Shadow
+    @Final
+    private int[] inputSlots;
 
-    @Shadow(remap = false)
-    public RecipeType<? extends RebornRecipe> recipeType;
+    @Shadow
+    @Final
+    private int[] outputSlots;
 
-    @Shadow(remap = false)
-    public RebornRecipe currentRecipe;
-
-    @Shadow(remap = false)
-    public int currentTickTime;
-
-    @Shadow(remap = false)
-    public int currentNeededTicks;
-
-    @Shadow(remap = false)
-    public int[] outputSlots;
-
-    @Shadow(remap = false)
-    public int[] inputSlots;
-
-    @Shadow(remap = false)
-    public RebornInventory<?> inventory;
-
-    @Shadow(remap = false)
-    protected abstract boolean isValidRecipe(RebornRecipe recipe);
-
-    @Shadow(remap = false)
-    public abstract boolean hasAllInputs(RebornRecipe recipe);
-
-    @Shadow(remap = false)
-    public abstract boolean canFitOutput(ItemStack stack, int slot);
-
-    @Shadow(remap = false)
-    public abstract void fitStack(ItemStack stack, int slot);
-
-    @Shadow(remap = false)
-    public abstract void useAllInputs();
-
-    @Shadow(remap = false)
-    public abstract void setCurrentRecipe(RebornRecipe recipe);
-
-    @Shadow(remap = false)
-    protected abstract void resetCrafter();
-
-    @Shadow(remap = false)
-    public abstract double getSpeedMultiplier();
-
-    // Unique fields
-    @Unique
-    private boolean processingStack = false;
-
-    /**
-     * Resets the local processing flag after construction.
-     */
-    @Inject(method = "<init>", at = @At("TAIL"), remap = false)
-    private void initReset(CallbackInfo ci) {
-        resetProcessingStack();
-    }
+    @Shadow
+    protected abstract void fitStack(ItemStack output, int slot);
 
     @Unique
-    public void resetProcessingStack() {
-        this.processingStack = false;
+    private RecipeMatchAccessor trnu$match;
+
+    @Unique
+    private int trnu$craftsPerOperation = 1;
+
+    /** Computes the batch size for the match selected this tick. */
+    @Inject(method = "selectMatch", at = @At("RETURN"))
+    private void trnu$updateBatch(CallbackInfoReturnable<?> cir) {
+        trnu$match = (RecipeMatchAccessor) cir.getReturnValue();
+        trnu$craftsPerOperation = trnu$match == null ? 1 : trnu$calculateCrafts(trnu$match);
+    }
+
+    /** Scales the recipe time by the batch size and the overclocker tier. */
+    @ModifyExpressionValue(method = "updateEntity", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(II)I"))
+    private int trnu$scaleNeededTicks(int baseTicks) {
+        if (UpgradeUtils.getStackCraftsPerOperation(machine.getUpgradeInventory()) <= 1) {
+            return baseTicks;
+        }
+        int ticks = baseTicks * trnu$craftsPerOperation;
+        return switch (UpgradeUtils.getOverclockerTier(machine.getUpgradeInventory())) {
+            case 3 -> 1;
+            case 2 -> Math.max(ticks / 10, 1);
+            case 1 -> Math.max(ticks / 5, 1);
+            default -> ticks;
+        };
     }
 
     /**
-     * Returns whether the crafter should process stacks.
+     * Performs the rest of the batch. TAIL is not reached when the recipe's own
+     * {@code onCraft} rejected the first craft.
      */
-    @Override
-    public boolean isProcessingStack() {
-        return parentUpgradeHandler
-                .map(handler -> handler instanceof ProcessingStackAccessor accessor ? accessor.isProcessingStack() : processingStack)
-                .orElse(processingStack);
-    }
-
-    /**
-     * Updates the local flag and propagates it to the parent upgrade handler.
-     */
-    @Override
-    public void setProcessingStack(boolean value) {
-        processingStack = value;
-        parentUpgradeHandler.ifPresent(handler -> {
-            if (handler instanceof ProcessingStackAccessor accessor) {
-                accessor.setProcessingStack(value);
+    @Inject(method = "completeCraft", at = @At("TAIL"))
+    private void trnu$craftRemaining(CallbackInfo ci) {
+        int[] consumed = trnu$match.trnu$getConsumed();
+        List<ItemStack> outputs = trnu$match.trnu$getOutputs();
+        // Fluid recipes are limited by tank contents too, so the recipe is asked before each craft.
+        for (int craft = 1; craft < trnu$craftsPerOperation; craft++) {
+            if (!trnu$match.trnu$getRecipe().canCraft(machine) || !trnu$match.trnu$getRecipe().onCraft(machine)) {
+                break;
             }
-        });
-    }
-
-    /**
-     * Resets crafter state and clears stack-processing bookkeeping.
-     *
-     * @param original the wrapped method call
-     */
-    @WrapMethod(method = "resetCrafter", remap = false)
-    protected void trnu$wrapResetCrafter(Operation<Void> original) {
-        original.call();
-        craftsPerOperation = 1;
-    }
-
-    @Unique
-    private int craftsPerOperation = 1;
-
-    /**
-     * Sets the precomputed crafts-per-operation value used by the
-     * {@code completeCraft} wrapper. Exposed so subclasses of
-     * {@code RecipeCrafter} that override {@code updateCurrentRecipe}
-     * (e.g. the recycler) can still drive stack processing.
-     *
-     * @param value the number of crafts per operation
-     */
-    @Override
-    public void setCraftsPerOperation(int value) {
-        craftsPerOperation = value;
-    }
-
-    /**
-     * Calculates how many crafts can be completed in one operation.
-     *
-     * @param recipe the recipe to evaluate for stack-processing capacity
-     * @return the number of crafts that can execute in one operation
-     */
-    @Unique
-    private int calculateCraftsPerOperation(RebornRecipe recipe) {
-        if (!isProcessingStack()) {
-            // Also allow stack-processing when a STACK upgrade is physically present
-            // in the machine's upgrade inventory even if the local flag wasn't set.
-            if (!(blockEntity instanceof MachineBaseBlockEntity machineBase)
-                    || !UpgradeUtils.hasStackUpgrade(machineBase.getUpgradeInventory())) {
-                return 1;
-            }
-        }
-        int craftsLimit = blockEntity instanceof MachineBaseBlockEntity machineBase
-                ? UpgradeUtils.getStackCraftsPerOperation(machineBase.getUpgradeInventory())
-                : 1;
-        final List<ItemStack> outputs = new ArrayList<>();
-        for (ItemStackTemplate template : recipe.outputs()) {
-            outputs.add(template.create());
-        }
-        if (!isItemRecipe(outputs)) {
-            return 1;
-        }
-
-        int maxCraftsByInput = Integer.MAX_VALUE;
-        for (SizedIngredient ingredient : recipe.ingredients()) {
-            int available = 0;
-            for (int inputSlot : inputSlots) {
-                ItemStack stack = inventory.getItem(inputSlot);
-                if (ingredient.test(stack)) {
-                    available += stack.getCount();
+            for (int i = 0; i < inputSlots.length; i++) {
+                if (consumed[i] > 0) {
+                    inventory.shrinkSlot(inputSlots[i], consumed[i]);
                 }
             }
-            int ingredientCrafts = available / ingredient.count();
-            maxCraftsByInput = Math.min(maxCraftsByInput, ingredientCrafts);
-        }
-
-        int maxCraftsByOutput = Integer.MAX_VALUE;
-        ArrayList<Integer> filledSlots = new ArrayList<>();
-        for (int i = 0; i < outputs.size(); i++) {
-            int outputSlot = outputSlots[i];
-            if (filledSlots.contains(outputSlot)) {
-                continue;
+            for (int i = 0; i < outputs.size(); i++) {
+                fitStack(outputs.get(i), outputSlots[i]);
             }
-            filledSlots.add(outputSlot);
+        }
+    }
 
+    /** Returns how many crafts the upgrades, inputs and output space allow, at least 1. */
+    @Unique
+    private int trnu$calculateCrafts(RecipeMatchAccessor match) {
+        int crafts = UpgradeUtils.getStackCraftsPerOperation(machine.getUpgradeInventory());
+        int[] consumed = match.trnu$getConsumed();
+        for (int i = 0; i < inputSlots.length; i++) {
+            if (consumed[i] > 0) {
+                crafts = Math.min(crafts, inventory.getItem(inputSlots[i]).getCount() / consumed[i]);
+            }
+        }
+        List<ItemStack> outputs = match.trnu$getOutputs();
+        for (int i = 0; i < outputs.size(); i++) {
             ItemStack output = outputs.get(i);
-            if (output.isEmpty()) {
-                continue;
+            if (!output.isEmpty()) {
+                int space = inventory.getMaxStackSize(output) - inventory.getItem(outputSlots[i]).getCount();
+                crafts = Math.min(crafts, space / output.getCount());
             }
-
-            ItemStack existing = inventory.getItem(outputSlot);
-            int space;
-            if (existing.isEmpty()) {
-                space = output.getMaxStackSize();
-            } else if (ItemUtils.isItemEqual(existing, output, true, true)) {
-                space = Math.max(output.getMaxStackSize() - existing.getCount(), 0);
-            } else {
-                space = 0;
-            }
-
-            int perCraftOutput = Math.max(output.getCount(), 1);
-            int outputCrafts = space / perCraftOutput;
-            maxCraftsByOutput = Math.min(maxCraftsByOutput, outputCrafts);
         }
-
-        if (maxCraftsByInput == Integer.MAX_VALUE) {
-            maxCraftsByInput = 1;
-        }
-        if (maxCraftsByOutput == Integer.MAX_VALUE) {
-            maxCraftsByOutput = 64;
-        }
-
-        int crafts = Math.min(Math.min(maxCraftsByInput, maxCraftsByOutput), craftsLimit);
         return Math.max(crafts, 1);
-    }
-
-    /**
-     * Returns whether the recipe outputs match the configured output slots.
-     *
-     * @param outputs the recipe outputs to validate
-     * @return true if all outputs can fit in the output slot map
-     */
-    @Unique
-    private boolean isItemRecipe(List<ItemStack> outputs) {
-        return outputSlots != null && outputs.size() <= outputSlots.length;
-    }
-
-    /**
-     * Resolves the live overclocker tier for stack-processing timing.
-     *
-     * @return the highest overclocker tier, or 0 if unavailable
-     */
-    @Unique
-    private int getStackOverclockerTier() {
-        if (!(blockEntity instanceof MachineBaseBlockEntity machineBase)) {
-            return 0;
-        }
-        // Only provide accelerated timings when either the processing flag is set
-        // or a STACK upgrade is actually present in the machine's upgrade slots.
-        if (!isProcessingStack() && !UpgradeUtils.hasStackUpgrade(machineBase.getUpgradeInventory())) {
-            return 0;
-        }
-        return UpgradeUtils.getOverclockerTier(machineBase.getUpgradeInventory());
-    }
-
-    /**
-     * Synchronizes the local processing flag from the parent upgrade handler.
-     *
-     * @param ci callback from the entity update injection
-     */
-    @Inject(method = "updateEntity", at = @At("HEAD"), remap = false)
-    private void injectStackProcessing(CallbackInfo ci) {
-        boolean stackProcessingNow = parentUpgradeHandler
-                .map(handler -> handler instanceof ProcessingStackAccessor accessor && accessor.isProcessingStack())
-                .orElse(processingStack);
-        if (processingStack != stackProcessingNow) {
-            setInvDirty(true);
-        }
-        processingStack = stackProcessingNow;
-    }
-
-    /**
-     * Wraps recipe selection to cache crafts-per-operation and scale the
-     * recipe duration for stack processing.
-     *
-     * @param original the wrapped method call
-     */
-    @WrapMethod(method = "updateCurrentRecipe", remap = false)
-    public void trnu$wrapUpdateCurrentRecipe(Operation<Void> original) {
-        BlockEntity currentBlockEntity = Objects.requireNonNull(blockEntity);
-        Level level = currentBlockEntity.getLevel();
-        if (level == null) {
-            resetCrafter();
-            return;
-        }
-
-        RecipeType<? extends RebornRecipe> currentRecipeType = Objects.requireNonNull(recipeType);
-        for (RebornRecipe recipe : RecipeUtils.getRecipes(level, currentRecipeType)) {
-            if (!isValidRecipe(recipe)) continue;
-
-            // Reset progress if recipe changed
-            if (currentRecipe != recipe) {
-                currentTickTime = 0;
-            }
-            // Sets the current recipe
-            setCurrentRecipe(recipe);
-            craftsPerOperation = calculateCraftsPerOperation(currentRecipe);
-            int baseNeededTicks = Math.max((int) (currentRecipe.time() * (1.0 - getSpeedMultiplier())), 1);
-
-            int stackTier = getStackOverclockerTier();
-            if (stackTier >= 3) {
-                this.currentNeededTicks = 1;
-            } else if (stackTier == 2) {
-                this.currentNeededTicks = Math.max((baseNeededTicks * craftsPerOperation) / 10, 1);
-            } else if (stackTier == 1) {
-                this.currentNeededTicks = Math.max((baseNeededTicks * craftsPerOperation) / 5, 1);
-            } else {
-                this.currentNeededTicks = baseNeededTicks * craftsPerOperation;
-            }
-            return;
-        }
-
-        // No matching recipe. Reset.
-        resetCrafter();
-    }
-
-    /**
-     * Checks whether every output can still fit in its assigned slot.
-     *
-     * @param outputs the recipe outputs to validate
-     * @return true if all outputs fit in their assigned slots
-     */
-    @Unique
-    private boolean canFitAllOutputs(final @NonNull List<ItemStack> outputs) {
-        for (int i = 0; i < outputs.size(); i++) {
-            if (!canFitOutput(outputs.get(i), outputSlots[i])) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Inserts the crafted outputs into their configured slots.
-     *
-     * @param outputs the recipe outputs to insert
-     */
-    @Unique
-    private void insertOutputs(@NonNull List<ItemStack> outputs) {
-        ArrayList<Integer> filledSlots = new ArrayList<>();
-        // Avoid writing the same output slot multiple times for recipes that share slot targets.
-        for (int i = 0; i < outputs.size(); i++) {
-            if (!filledSlots.contains(outputSlots[i])) {
-                fitStack(outputs.get(i).copy(), outputSlots[i]);
-                filledSlots.add(outputSlots[i]);
-            }
-        }
-    }
-
-    /**
-     * Wraps craft completion so multiple crafts can be completed atomically
-     * using the precomputed stack count.
-     *
-     * @param original the wrapped method call
-     */
-    @WrapMethod(method = "completeCraft", remap = false)
-    protected void trnu$wrapCompleteCraft(Operation<Void> original) {
-        final List<ItemStack> outputs = new ArrayList<>();
-        for (ItemStackTemplate template : currentRecipe.outputs()) {
-            outputs.add(template.create());
-        }
-        // Use the pre-calculated craftsPerOperation from updateCurrentRecipe.
-        // Do NOT re-evaluate here; the processingStack flag may have transient state.
-        int craftsThisOperation = Math.max(craftsPerOperation, 1);
-        int crafted = 0;
-        BlockEntity currentBlockEntity = Objects.requireNonNull(blockEntity);
-        for (int i = 0; i < craftsThisOperation; i++) {
-            if (!hasAllInputs(currentRecipe) || !canFitAllOutputs(outputs)) {
-                break;
-            }
-            // Check machine-specific on craft logic for each craft operation.
-            if (!currentRecipe.onCraft(currentBlockEntity)) {
-                break;
-            }
-            insertOutputs(outputs);
-            useAllInputs();
-            crafted++;
-        }
-
-        if (crafted == 0) {
-            return;
-        }
-        currentTickTime = 0;
     }
 }

@@ -50,6 +50,9 @@ public abstract class RollingMachineBlockEntityMixin {
     private int outputSlot;
 
     @Shadow
+    private TransientCraftingContainer craftCache;
+
+    @Shadow
     private TransientCraftingContainer getCraftingMatrix() {
         throw new AssertionError();
     }
@@ -58,22 +61,7 @@ public abstract class RollingMachineBlockEntityMixin {
     private MachineBaseBlockEntity trnu$lastMachineBase;
 
     @Unique
-    private RollingMachineRecipe trnu$recipeAtTickStart;
-
-    @Unique
-    private int trnu$tickTimeAtTickStart;
-
-    @Unique
     private int trnu$recipeTimeAtTickStart;
-
-    @Unique
-    private int trnu$outputPerCraftAtTickStart;
-
-    @Unique
-    private int trnu$outputCountAtTickStart;
-
-    @Unique
-    private int[] trnu$inputCountsAtTickStart;
 
     @Unique
     private int trnu$stackOverclockerTierAtTickStart;
@@ -254,105 +242,51 @@ public abstract class RollingMachineBlockEntityMixin {
     @Inject(method = "tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lreborncore/common/blockentity/MachineBaseBlockEntity;)V", at = @At("HEAD"), remap = false)
     private void trnu$captureTickState(Level level, BlockPos pos, BlockState state, MachineBaseBlockEntity machineBase, CallbackInfo ci) {
         trnu$lastMachineBase = machineBase;
-        trnu$recipeAtTickStart = currentRecipe;
-        trnu$tickTimeAtTickStart = tickTime;
         trnu$recipeTimeAtTickStart = currentRecipeTime;
-        trnu$outputPerCraftAtTickStart = Math.max(currentRecipeOutput.getCount(), 1);
-        trnu$outputCountAtTickStart = inventory.getItem(outputSlot).getCount();
         trnu$stackOverclockerTierAtTickStart = machineBase == null ? 0 : UpgradeUtils.getOverclockerTier(machineBase.getUpgradeInventory());
         trnu$isProcessingStackDuringTick = machineBase instanceof ProcessingStackAccessor ? ((ProcessingStackAccessor)machineBase).isProcessingStack() : false;
-        TransientCraftingContainer crafting = getCraftingMatrix();
-        trnu$inputCountsAtTickStart = new int[crafting.getContainerSize()];
-        for (int i = 0; i < crafting.getContainerSize(); i++) {
-            trnu$inputCountsAtTickStart[i] = inventory.getItem(i).getCount();
-        }
     }
 
     /**
-     * Applies remaining stack crafts after the base rolling-machine tick.
+     * Performs the rest of the batch right after the machine completes a craft.
      *
-     * @param level current level instance
-     * @param pos machine block position
-     * @param state machine block state
-     * @param machineBase current machine base
-     * @param ci callback from the tick injection
+     * <p>{@code locked} is read only there, after the inputs were consumed and before
+     * an unlocked machine clears its recipe. Nothing here may depend on the recipe at
+     * tick start: with one-tick crafts it is always null by then.</p>
      */
-    @Inject(method = "tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lreborncore/common/blockentity/MachineBaseBlockEntity;)V", at = @At("TAIL"), remap = false)
+    @Inject(
+            method = "tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lreborncore/common/blockentity/MachineBaseBlockEntity;)V",
+            at = @At(
+                    value = "FIELD",
+                    target = "Ltechreborn/blockentity/machine/tier1/RollingMachineBlockEntity;locked:Z",
+                    opcode = Opcodes.GETFIELD
+            ),
+            remap = false
+    )
     private void trnu$craftAdditionalOnStack(Level level, BlockPos pos, BlockState state, MachineBaseBlockEntity machineBase, CallbackInfo ci) {
-        if (level == null || level.isClientSide()) {
-            return;
-        }
-        
-        if (machineBase == null) {
-            return;
-        }
-        
-        if (!(machineBase instanceof ProcessingStackAccessor accessor)) {
-            return;
-        }
-        
-        if (!accessor.isProcessingStack()) {
-            return;
-        }
-        
-        if (trnu$recipeAtTickStart == null || trnu$recipeTimeAtTickStart <= 0) {
+        if (!trnu$isProcessingStackDuringTick) {
             return;
         }
 
         ItemStack output = inventory.getItem(outputSlot);
-        if (output.isEmpty()) {
-            return;
-        }
-
-        // Only apply extra crafts when this tick actually completed at least one craft.
-        int producedThisTick = output.getCount() - trnu$outputCountAtTickStart;
-        
-        if (producedThisTick <= 0) {
-            return;
-        }
-
-        int outputSpace = Math.max(output.getMaxStackSize() - output.getCount(), 0);
-        int maxExtraByOutput = outputSpace / trnu$outputPerCraftAtTickStart;
-        if (maxExtraByOutput <= 0) {
-            return;
-        }
-
-        TransientCraftingContainer crafting = getCraftingMatrix();
-        int maxExtraByInput = Integer.MAX_VALUE;
-        int consumableSlots = 0;
-        for (int i = 0; i < crafting.getContainerSize(); i++) {
-            if (trnu$inputCountsAtTickStart == null || i >= trnu$inputCountsAtTickStart.length) {
-                continue;
+        int perCraftOutput = Math.max(currentRecipeOutput.getCount(), 1);
+        int extraCrafts = Math.min(
+                UpgradeUtils.getStackCraftsPerOperation(machineBase.getUpgradeInventory()) - 1,
+                (output.getMaxStackSize() - output.getCount()) / perCraftOutput);
+        // craftCache still holds the grid from before the craft, so slots it just emptied count too.
+        for (int i = 0; i < craftCache.getContainerSize(); i++) {
+            if (!craftCache.getItem(i).isEmpty()) {
+                extraCrafts = Math.min(extraCrafts, inventory.getItem(i).getCount());
             }
-            int startCount = trnu$inputCountsAtTickStart[i];
-            int endCount = inventory.getItem(i).getCount();
-            int consumedPerCraft = Math.max(startCount - endCount, 0);
-            if (consumedPerCraft <= 0) {
-                continue;
-            }
-            consumableSlots++;
-            maxExtraByInput = Math.min(maxExtraByInput, endCount / consumedPerCraft);
         }
-        if (consumableSlots == 0 || maxExtraByInput == Integer.MAX_VALUE) {
-            return;
-        }
-
-        int craftsLimit = UpgradeUtils.getStackCraftsPerOperation(machineBase.getUpgradeInventory());
-        int extraCrafts = Math.min(Math.min(maxExtraByOutput, maxExtraByInput), craftsLimit - 1);
         if (extraCrafts <= 0) {
             return;
         }
 
-        output.grow(trnu$outputPerCraftAtTickStart * extraCrafts);
-        for (int i = 0; i < crafting.getContainerSize(); i++) {
-            if (trnu$inputCountsAtTickStart == null || i >= trnu$inputCountsAtTickStart.length) {
-                continue;
-            }
-            int startCount = trnu$inputCountsAtTickStart[i];
-            int endCount = inventory.getItem(i).getCount();
-            int consumedPerCraft = Math.max(startCount - endCount, 0);
-            if (consumedPerCraft > 0) {
-                inventory.shrinkSlot(i, consumedPerCraft * extraCrafts);
+        output.grow(perCraftOutput * extraCrafts);
+        for (int i = 0; i < craftCache.getContainerSize(); i++) {
+            if (!craftCache.getItem(i).isEmpty()) {
+                inventory.shrinkSlot(i, extraCrafts);
             }
         }
     }

@@ -47,8 +47,8 @@ public class UpgradeEffectGameTests {
     public void overclockerMk2ChangesSpeedPowerAndStorage(GameTestHelper helper) {
         GrinderBlockEntity grinder = grinder(helper, Upgrades.OVERCLOCKERMK2);
         helper.runAfterDelay(SETTLE_TICKS, () -> {
-            assertClose(helper, grinder.getRecipeCrafter().getSpeedMultiplier(), TRNUConfig.overclockermk2Speed, "speed");
-            assertClose(helper, grinder.getRecipeCrafter().getPowerMultiplier(), 1 + TRNUConfig.overclockermk2Power, "power");
+            assertClose(helper, grinder.getSpeedMultiplier(), TRNUConfig.overclockermk2Speed, "speed");
+            assertClose(helper, grinder.getPowerMultiplier(), 1 + TRNUConfig.overclockermk2Power, "power");
             helper.assertValueEqual(grinder.getMaxStoredPower(), grinder.getBaseMaxPower() * 11, "storage");
             helper.succeed();
         });
@@ -59,8 +59,8 @@ public class UpgradeEffectGameTests {
         GrinderBlockEntity grinder = grinder(helper, Upgrades.OVERCLOCKERMK3);
         helper.runAfterDelay(SETTLE_TICKS, () -> {
             // RebornCore caps the speed multiplier at 0.99.
-            assertClose(helper, grinder.getRecipeCrafter().getSpeedMultiplier(), 0.99, "speed");
-            assertClose(helper, grinder.getRecipeCrafter().getPowerMultiplier(), 1 + TRNUConfig.overclockermk3Power, "power");
+            assertClose(helper, grinder.getSpeedMultiplier(), 0.99, "speed");
+            assertClose(helper, grinder.getPowerMultiplier(), 1 + TRNUConfig.overclockermk3Power, "power");
             helper.assertValueEqual(grinder.getMaxStoredPower(), grinder.getBaseMaxPower() * 41, "storage");
             helper.succeed();
         });
@@ -71,8 +71,8 @@ public class UpgradeEffectGameTests {
         GrinderBlockEntity grinder = grinder(helper, Upgrades.OMNI);
         helper.runAfterDelay(SETTLE_TICKS, () -> {
             helper.assertValueEqual(grinder.getTier(), RcEnergyTier.INFINITE, "tier");
-            assertClose(helper, grinder.getRecipeCrafter().getSpeedMultiplier(), 0.99, "speed");
-            assertClose(helper, grinder.getRecipeCrafter().getPowerMultiplier(),
+            assertClose(helper, grinder.getSpeedMultiplier(), 0.99, "speed");
+            assertClose(helper, grinder.getPowerMultiplier(),
                     (1 + TRNUConfig.omniCraftsPerOperation) * (1 + TRNUConfig.overclockermk3Power), "power");
             helper.succeed();
         });
@@ -86,8 +86,8 @@ public class UpgradeEffectGameTests {
             grinder.getUpgradeInventory().setItem(0, ItemStack.EMPTY);
         });
         helper.runAfterDelay(SETTLE_TICKS * 2, () -> {
-            assertClose(helper, grinder.getRecipeCrafter().getSpeedMultiplier(), 0, "speed");
-            assertClose(helper, grinder.getRecipeCrafter().getPowerMultiplier(), 1, "power");
+            assertClose(helper, grinder.getSpeedMultiplier(), 0, "speed");
+            assertClose(helper, grinder.getPowerMultiplier(), 1, "power");
             helper.assertValueEqual(grinder.getMaxStoredPower(), grinder.getBaseMaxPower(), "storage");
             helper.assertTrue(grinder.getTier() != RcEnergyTier.INFINITE, "Tier was not reset");
             helper.succeed();

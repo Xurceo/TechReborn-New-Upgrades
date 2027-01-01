@@ -5,14 +5,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import reborncore.common.blockentity.MachineBaseBlockEntity;
-import reborncore.common.recipes.RecipeCrafter;
 import trnewupgrades.api.ProcessingStackAccessor;
 
 @Mixin(value = MachineBaseBlockEntity.class, remap = false)
 public abstract class MachineBaseBlockEntityMixin implements ProcessingStackAccessor {
-
-	@Shadow(remap = false)
-	protected abstract java.util.Optional<RecipeCrafter> getOptionalCrafter();
 
 	@Unique
 	private boolean processingStack = false;
@@ -31,14 +27,6 @@ public abstract class MachineBaseBlockEntityMixin implements ProcessingStackAcce
 	@Inject(method = "resetUpgrades", at = @At("TAIL"), remap = false)
 	private void resetStackUpgradeState(CallbackInfo ci) {
 		resetProcessingStack();
-	}
-
-	/**
-	 * Marks the crafter dirty after upgrades are applied so it can refresh.
-	 */
-	@Inject(method = "afterUpgradesApplication", at = @At("TAIL"), remap = false)
-	private void refreshCrafterAfterUpgrades(CallbackInfo ci) {
-		getOptionalCrafter().ifPresent(crafter -> crafter.setInvDirty(true));
 	}
 
 	/**

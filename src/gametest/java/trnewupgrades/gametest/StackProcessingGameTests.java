@@ -6,6 +6,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ItemLike;
 import reborncore.common.util.RebornInventory;
+import techreborn.blockentity.machine.tier1.AlloySmelterBlockEntity;
 import techreborn.blockentity.machine.tier1.ElectricFurnaceBlockEntity;
 import techreborn.blockentity.machine.tier1.GrinderBlockEntity;
 import techreborn.blockentity.machine.tier1.RecyclerBlockEntity;
@@ -61,9 +62,25 @@ public class StackProcessingGameTests {
         GrinderBlockEntity grinder = grinder(helper, 64, Upgrades.STACK);
         helper.runAfterDelay(5, () -> {
             var crafter = grinder.getRecipeCrafter();
-            helper.assertTrue(crafter.currentRecipe != null, "Grinder did not select a recipe");
-            helper.assertValueEqual(crafter.currentNeededTicks, crafter.currentRecipe.time() * STACK, "needed ticks");
+            helper.assertTrue(crafter.currentTickTime > 0, "Grinder did not start a recipe");
+            helper.assertValueEqual(crafter.currentNeededTicks, 200 * STACK, "needed ticks");
             helper.succeed();
+        });
+    }
+
+    // Alloy smelter: 3 copper ingots + 1 tin ingot -> 4 bronze ingots
+
+    @GameTest(maxTicks = 400)
+    public void alloySmelterStackConsumesEveryIngredient(GameTestHelper helper) {
+        var inventory = MachineTestUtil.placeMachine(helper, TRContent.Machine.ALLOY_SMELTER,
+                AlloySmelterBlockEntity.class, Upgrades.STACK, Upgrades.OVERCLOCKERMK2).getInventory();
+        inventory.setItem(0, new ItemStack(Items.COPPER_INGOT, 16));
+        inventory.setItem(1, new ItemStack(TRContent.Ingots.TIN, 64));
+        helper.succeedWhen(() -> {
+            // 16 copper is enough for 5 crafts
+            helper.assertValueEqual(inventory.getItem(2).getCount(), 20, "bronze ingots");
+            helper.assertValueEqual(inventory.getItem(0).getCount(), 1, "copper left");
+            helper.assertValueEqual(inventory.getItem(1).getCount(), 59, "tin left");
         });
     }
 
@@ -147,5 +164,32 @@ public class StackProcessingGameTests {
             helper.assertValueEqual(inventory.getItem(0).getCount(), 32, "ingots left in slot 0");
             helper.assertValueEqual(inventory.getItem(1).getCount(), 32, "ingots left in slot 1");
         });
+    }
+
+    @GameTest(maxTicks = 100)
+    public void rollingMachineOmniCraftsInOneOperation(GameTestHelper helper) {
+        // 2 plates per craft, so the output slot limits the batch to 32
+        MachineTestUtil.expectFirstBatch(helper, rollingMachine(helper, Upgrades.OMNI), 0, 32,
+                9, Items.HEAVY_WEIGHTED_PRESSURE_PLATE, 64);
+    }
+
+    // With an overclocker MK3 every operation takes a single tick
+
+    @GameTest(maxTicks = 100)
+    public void rollingMachineStackWithMk3BatchesEveryOperation(GameTestHelper helper) {
+        var inventory = rollingMachine(helper, Upgrades.STACK, Upgrades.OVERCLOCKERMK3);
+        MachineTestUtil.expectBatches(helper, inventory, 0, STACK, 2);
+    }
+
+    @GameTest(maxTicks = 100)
+    public void furnaceStackWithMk3BatchesEveryOperation(GameTestHelper helper) {
+        var inventory = furnace(helper, Upgrades.STACK, Upgrades.OVERCLOCKERMK3);
+        MachineTestUtil.expectBatches(helper, inventory, 0, STACK, 4);
+    }
+
+    @GameTest(maxTicks = 100)
+    public void recyclerStackWithMk3BatchesEveryOperation(GameTestHelper helper) {
+        var inventory = recycler(helper, Upgrades.STACK, Upgrades.OVERCLOCKERMK3);
+        MachineTestUtil.expectBatches(helper, inventory, 0, STACK, 4);
     }
 }
